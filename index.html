@@ -65,6 +65,7 @@
                     <input type="text" id="modelInput" class="w-full p-4 bg-slate-50 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 shadow-inner" placeholder="gemini-3-flash-preview" autocomplete="off" autocapitalize="off" spellcheck="false">
                 </div>
                 <button type="button" onclick="saveSettings()" class="w-full bg-slate-900 text-white font-bold py-4 rounded-xl mt-4">Save Configuration</button>
+                <p class="text-center text-xs text-slate-400">K-Miner · version <span id="appVersion"></span></p>
             </div>
         </div>
     </div>
@@ -72,6 +73,7 @@
     <div id="toast" role="status" aria-live="polite" class="fixed bottom-10 left-1/2 -translate-x-1/2 px-8 py-4 rounded-2xl text-white font-bold text-sm shadow-2xl transition-all opacity-0 z-[60] scale-90 text-center min-w-[200px] pointer-events-none"></div>
 
 <script>
+        const APP_VERSION = '2026.12.14-1';   // bump on each release; shown in Settings
         const DEFAULT_MODEL = 'gemini-3-flash-preview';
         let currentAnalysis = null;
         let toastTimer = null;
@@ -88,6 +90,7 @@
                         type: 'OBJECT',
                         properties: {
                             word: { type: 'STRING' },
+                            chunk: { type: 'STRING' },
                             root: { type: 'STRING' },
                             conjugation: { type: 'STRING' },
                             meaning: { type: 'STRING' }
@@ -126,6 +129,7 @@
         window.addEventListener('load', () => {
             document.getElementById('apiKeyInput').value = localStorage.getItem('gemini_api_key') || '';
             document.getElementById('modelInput').value = getModel();
+            document.getElementById('appVersion').textContent = APP_VERSION;
             if ('serviceWorker' in navigator) {
                 navigator.serviceWorker.register('service-worker.js').catch(err => console.warn('Service worker registration failed:', err));
             }
@@ -241,6 +245,122 @@
             document.getElementById('mineBtn').classList.toggle('opacity-80', loading);
         }
 
+        function buildPrompt(sentence) {
+            return `Analyze the Korean sentence ${JSON.stringify(sentence)} for a language learner. Return JSON with:
+- sentence: the original sentence.
+- translation: natural English.
+- breakdown: one entry per word or particle, in order, covering the whole sentence: every space-separated word of the sentence must be covered, none skipped, none repeated (list something twice only if it appears twice). For each entry:
+  - word: the form as it appears in the sentence.
+  - chunk: the whole space-separated word of the sentence this entry is part of, exactly as written, without punctuation (e.g. for the particle 을 in "밥을", chunk is "밥을").
+  - root: the dictionary/lemma form.
+  - conjugation: the conjugation ending and tense, or "" if none.
+  - meaning: English definition.
+- grammar: key grammar points, each with point and explanation.
+- slang_or_culture: slang or cultural notes, or "" if none.
+Every field holds only its answer: never write reasoning, plans, notes to yourself or JSON inside a text field. Keep the answer short and do not repeat yourself.`;
+        }
+
+        // One call to Gemini. Returns the parsed, validated analysis or throws an Error with a readable message.
+        async function requestAnalysis(sentence, apiKey, request, extraInstruction = '') {
+            let res, responseText;
+            try {
+                res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getModel())}:generateContent`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: buildPrompt(sentence) + extraInstruction }] }],
+                        generationConfig: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA, maxOutputTokens: MAX_OUTPUT_TOKENS }
+                    }),
+                    signal: request.controller.signal
+                });
+                responseText = await res.text();
+            } catch (netErr) {
+                if (netErr.name === 'AbortError') {
+                    throw new Error(request.timedOut
+                        ? `Gemini took longer than ${REQUEST_TIMEOUT_MS / 1000} s. Try again, or try a shorter sentence.`
+                        : 'Cancelled');
+                }
+                throw new Error('Network error: could not reach Gemini. Check your connection.');
+            }
+
+            if (!res.ok) {
+                console.error('Gemini API error', res.status, responseText);
+                throw new Error(describeApiError(res.status, responseText));
+            }
+
+            let data;
+            try { data = JSON.parse(responseText); } catch (e) { throw new Error('Gemini returned an unreadable response'); }
+            const finishReason = data.candidates?.[0]?.finishReason;
+            const analysisText = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('');
+            if (finishReason === 'MAX_TOKENS') {
+                throw new Error('Gemini\'s answer was too long and got cut off. Try again, or try a shorter sentence.');
+            }
+            if (!analysisText) {
+                const reason = data.promptFeedback?.blockReason || finishReason;
+                throw new Error(reason ? `Gemini returned no answer (${reason})` : 'Gemini returned an empty response');
+            }
+            const analysis = parseAnalysis(analysisText);
+            analysis.sentence = (analysis.sentence || '').trim() || sentence;
+            return analysis;
+        }
+
+        // Gemini sometimes writes the rest of its JSON (or notes to itself) inside one text field.
+        // Remove such fields and report that the answer was garbled.
+        const JSONISH_RE = /"[a-z_]{3,}"\s*:\s*["\[{]/;
+        function removeGarbledFields(a) {
+            let garbled = false;
+            const check = (obj, key, maxLen) => {
+                const v = obj[key];
+                if (typeof v === 'string' && (JSONISH_RE.test(v) || v.length > maxLen)) { delete obj[key]; garbled = true; }
+            };
+            ['translation', 'slang_or_culture'].forEach(k => check(a, k, 1500));
+            a.breakdown.forEach(i => ['word', 'chunk', 'root', 'conjugation', 'meaning'].forEach(k => check(i, k, 600)));
+            a.breakdown = a.breakdown.filter(i => typeof i.word === 'string' && i.word.trim());
+            if (Array.isArray(a.grammar)) {
+                const before = a.grammar.length;
+                a.grammar = a.grammar.filter(g => g && !JSONISH_RE.test((g.point || '') + (g.explanation || '')));
+                if (a.grammar.length !== before) garbled = true;
+            }
+            if (!a.translation) a.translation = '';
+            return garbled;
+        }
+
+        // Space-separated words of the sentence, without punctuation: "밥을 먹었어요." -> ["밥을", "먹었어요"]
+        const KO_RE = /[가-힣]/;
+        function sentenceChunks(sentence) {
+            return sentence.split(/\s+/).map(w => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(w => KO_RE.test(w));
+        }
+
+        // Clean up one answer: drop garbled fields, repeated or stray entries, and find the spaced words
+        // of the sentence that no entry covers.
+        function prepareAnalysis(a) {
+            const garbled = removeGarbledFields(a);
+            const chunks = sentenceChunks(a.sentence);
+            const strip = w => String(w || '').replace(/[^\p{L}\p{N}]/gu, '');
+            const chunkCount = c => chunks.filter(x => x === c).length;
+
+            // Drop entries repeated more often than their spaced word appears, and entries that belong nowhere.
+            const seen = {};
+            a.breakdown = a.breakdown.filter(i => {
+                const chunk = strip(i.chunk), word = strip(i.word);
+                const inSentence = chunks.includes(chunk) || chunks.some(c => c.includes(word) || (word && word.includes(c)));
+                if (!inSentence) return false;
+                const key = word + '|' + chunk + '|' + (i.meaning || '');
+                seen[key] = (seen[key] || 0) + 1;
+                return seen[key] <= Math.max(1, chunkCount(chunk));
+            });
+
+            // A spaced word is covered if an entry names it as its chunk, or an entry's word overlaps it.
+            const missing = chunks.filter(c => !a.breakdown.some(i => {
+                const chunk = strip(i.chunk), word = strip(i.word);
+                return chunk === c || (word && (c.includes(word) || word.includes(c)));
+            }));
+            a._missing = [...new Set(missing)];
+            a._garbled = garbled;
+            // Lower is better: a garbled answer counts as worse than one that skipped a word or two.
+            return { analysis: a, missing: a._missing, garbled, score: a._missing.length + (garbled ? 100 : 0) };
+        }
+
         async function mineSentence() {
             // Tapping the button while a request is running cancels it.
             if (activeRequest) { activeRequest.controller.abort(); return; }
@@ -256,52 +376,28 @@
             const timer = setTimeout(() => { request.timedOut = true; request.controller.abort(); }, REQUEST_TIMEOUT_MS);
             setLoading(true);
 
-            const prompt = `Analyze the Korean sentence ${JSON.stringify(sentence)} for a language learner. Return JSON with: sentence (the original sentence), translation (natural English), breakdown (one entry per word or particle as it appears: word = the form in the sentence, root = dictionary/lemma form, conjugation = the conjugation ending and tense, or "" if none, meaning = English definition), grammar (key grammar points: point and explanation), slang_or_culture (slang or cultural notes, or "" if none).`;
-
             try {
-                let res, responseText;
-                try {
-                    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getModel())}:generateContent`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-                        body: JSON.stringify({
-                            contents: [{ parts: [{ text: prompt }] }],
-                            generationConfig: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA, maxOutputTokens: MAX_OUTPUT_TOKENS }
-                        }),
-                        signal: request.controller.signal
-                    });
-                    responseText = await res.text();
-                } catch (netErr) {
-                    if (netErr.name === 'AbortError') {
-                        throw new Error(request.timedOut
-                            ? `Gemini took longer than ${REQUEST_TIMEOUT_MS / 1000} s. Try again, or try a shorter sentence.`
-                            : 'Cancelled');
+                let result = prepareAnalysis(await requestAnalysis(sentence, apiKey, request));
+
+                // If Gemini skipped words or garbled a field, ask once more and keep the better answer.
+                if (result.score > 0) {
+                    showToast('Gemini\'s answer was incomplete. Asking again…', 'bg-slate-900', 3000);
+                    let note = '\n\nImportant, a previous answer had problems:';
+                    if (result.missing.length) note += `\n- It left these words of the sentence out of "breakdown": ${result.missing.join(', ')}. Cover every word of the sentence.`;
+                    if (result.garbled) note += '\n- It wrote JSON or notes inside a text field. Each field must hold only its own short value.';
+                    try {
+                        const second = prepareAnalysis(await requestAnalysis(sentence, apiKey, request, note));
+                        if (second.score < result.score) result = second;
+                    } catch (retryErr) {
+                        if (retryErr.message === 'Cancelled') throw retryErr;
+                        console.warn('Retry failed, keeping the first answer:', retryErr);
                     }
-                    throw new Error('Network error: could not reach Gemini. Check your connection.');
                 }
 
-                if (!res.ok) {
-                    console.error('Gemini API error', res.status, responseText);
-                    throw new Error(describeApiError(res.status, responseText));
-                }
-
-                let data;
-                try { data = JSON.parse(responseText); } catch (e) { throw new Error('Gemini returned an unreadable response'); }
-                const finishReason = data.candidates?.[0]?.finishReason;
-                const analysisText = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('');
-                if (finishReason === 'MAX_TOKENS') {
-                    throw new Error('Gemini\'s answer was too long and got cut off. Try again, or try a shorter sentence.');
-                }
-                if (!analysisText) {
-                    const reason = data.promptFeedback?.blockReason || finishReason;
-                    throw new Error(reason ? `Gemini returned no answer (${reason})` : 'Gemini returned an empty response');
-                }
-
-                currentAnalysis = parseAnalysis(analysisText);
-                if (!currentAnalysis.sentence.trim()) currentAnalysis.sentence = sentence;
-
+                currentAnalysis = result.analysis;
                 renderResult(currentAnalysis);
-                showToast('Sentence Analyzed!', 'bg-blue-600');
+                const incomplete = currentAnalysis._missing.length > 0;
+                showToast(incomplete ? 'Analyzed, but some words are missing' : 'Sentence Analyzed!', incomplete ? 'bg-amber-600' : 'bg-blue-600');
             } catch (err) {
                 console.error(err);
                 if (err.message === 'Cancelled') showToast('Cancelled', 'bg-slate-900');
@@ -329,6 +425,7 @@
 
             document.getElementById('analysisContent').innerHTML = `
                 <div><div class="text-[10px] font-black text-blue-500 uppercase tracking-widest mb-1 text-center">Translation</div><div class="text-base font-bold text-center italic">"${escapeHtml(d.translation)}"</div></div>
+                ${d._missing?.length ? `<div class="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-amber-800 text-sm">Gemini skipped part of the sentence: <span class="font-bold">${d._missing.map(escapeHtml).join(' · ')}</span>. Tap Analyze to try again.</div>` : ''}
                 <div><div class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 border-b pb-1">Vocabulary</div><ul class="space-y-2">${vocab}</ul></div>
                 ${grammar.length ? `<div><div class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 border-b pb-1">Grammar</div><ul class="space-y-2">${grammar.map(g => `<li><span class="font-bold text-slate-700">${escapeHtml(g.point)}</span>: ${escapeHtml(g.explanation)}</li>`).join('')}</ul></div>` : ''}
                 ${d.slang_or_culture ? `<div><div class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 border-b pb-1">Notes</div><p>${escapeHtml(d.slang_or_culture)}</p></div>` : ''}
