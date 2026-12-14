@@ -1,5 +1,5 @@
 {
-  "id": "./",
+  "id": "/sentence-mining-anki/",
   "name": "K-Miner",
   "short_name": "K-Mine",
   "description": "Analyze Korean sentences with Gemini and send them to AnkiDroid.",
