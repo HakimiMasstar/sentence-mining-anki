@@ -2,113 +2,162 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#3b82f6">
     <link rel="manifest" href="manifest.json">
-    <link rel="apple-touch-icon" href="korean-flag.jpg">
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
     <title>K-Miner</title>
-    <script src="https://cdn.tailwindcss.com?v=3.4.1"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <style>
-        body { -webkit-tap-highlight-color: transparent; }
-        .loading-spinner { border: 3px solid #f3f3f3; border-top: 3px solid #3b82f6; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; }
-        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-    </style>
+    <link rel="stylesheet" href="styles.css">
 </head>
 <body class="bg-slate-50 min-h-screen flex flex-col font-sans text-slate-900">
 
-<header class="bg-white border-b sticky top-0 z-50 p-4 flex justify-between items-center shadow-sm">
+    <header class="bg-white border-b sticky top-0 z-40 p-4 flex justify-between items-center shadow-sm">
         <h1 class="text-xl font-black text-blue-600 tracking-tighter">K-Mine</h1>
-        <button onclick="toggleSettings()" class="text-slate-400 p-2"><i class="fas fa-cog"></i></button>
+        <button type="button" onclick="openSettings()" class="text-slate-400 p-2" aria-label="Settings">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
+                <circle cx="9" cy="6" r="2" fill="white"/><circle cx="15" cy="12" r="2" fill="white"/><circle cx="8" cy="18" r="2" fill="white"/>
+            </svg>
+        </button>
     </header>
 
     <main class="flex-grow p-4 max-w-lg mx-auto w-full space-y-4">
         <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
             <textarea id="sentenceInput" class="w-full p-4 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500 outline-none text-lg" rows="3" placeholder="Paste Korean sentence here..."></textarea>
-            <button id="mineBtn" onclick="mineSentence()" class="w-full mt-4 bg-blue-600 text-white font-bold py-4 rounded-2xl flex justify-center items-center shadow-lg shadow-blue-100 active:scale-95 transition">
+            <button id="mineBtn" type="button" onclick="mineSentence()" class="w-full mt-4 bg-blue-600 text-white font-bold py-4 rounded-2xl flex justify-center items-center shadow-lg shadow-blue-100 active:scale-95 transition disabled:opacity-70">
                 <span id="btnText">Analyze</span>
                 <div id="btnSpinner" class="loading-spinner ml-3 hidden"></div>
             </button>
         </div>
 
-<div id="resultCard" class="bg-white p-4 rounded-3xl shadow-sm border border-slate-100 hidden relative z-10">
+        <div id="resultCard" class="bg-white p-4 rounded-3xl shadow-sm border border-slate-100 hidden">
             <div id="analysisContent" class="space-y-4 text-sm"></div>
-            <div class="mt-6 flex gap-3 relative z-20">
-                <button id="retryAnkiBtn" onclick="addToAnki()" class="flex-grow bg-emerald-500 text-white font-bold py-4 rounded-2xl shadow-lg shadow-emerald-50 relative z-30">Add to Anki</button>
-                <button onclick="clearResult()" class="px-5 bg-slate-50 rounded-2xl text-slate-300"><i class="fas fa-trash"></i></button>
+            <div class="mt-6 flex gap-3">
+                <button id="ankiBtn" type="button" onclick="addToAnki()" class="flex-grow bg-emerald-500 text-white font-bold py-4 rounded-2xl shadow-lg shadow-emerald-50">Add to Anki</button>
+                <button type="button" onclick="clearResult()" class="px-5 bg-slate-50 rounded-2xl text-slate-400" aria-label="Clear">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>
+                    </svg>
+                </button>
             </div>
         </div>
     </main>
 
     <!-- Settings Overlay -->
-    <div id="settingsOverlay" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-20 flex items-center justify-center p-6 hidden">
-        <div class="bg-white w-full max-w-sm rounded-[2rem] p-8 shadow-2xl">
-            <h2 class="text-2xl font-black mb-6 text-center">Settings</h2>
+    <div id="settingsOverlay" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-6 hidden" onclick="if (event.target === this) closeSettings()">
+        <div class="bg-white w-full max-w-sm rounded-[2rem] p-8 shadow-2xl relative" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+            <button type="button" onclick="closeSettings()" class="absolute top-5 right-5 text-slate-300 p-2" aria-label="Close settings">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+            <h2 id="settingsTitle" class="text-2xl font-black mb-6 text-center">Settings</h2>
             <div class="space-y-5">
-<div>
-                    <label class="block text-xs font-bold text-slate-400 uppercase mb-2 tracking-widest">Gemini API Key</label>
-                    <input type="password" id="apiKeyInput" class="w-full p-4 bg-slate-50 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 shadow-inner" placeholder="Paste key here">
-                    <p class="text-[10px] text-slate-300 mt-2">🔒 Stored locally in your browser. Clear browser data to reset.</p>
+                <div>
+                    <label for="apiKeyInput" class="block text-xs font-bold text-slate-400 uppercase mb-2 tracking-widest">Gemini API Key</label>
+                    <input type="password" id="apiKeyInput" class="w-full p-4 bg-slate-50 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 shadow-inner" placeholder="Paste key here" autocomplete="off">
+                    <p class="text-[10px] text-slate-400 mt-2">🔒 Stored locally in your browser. Clear browser data to reset.</p>
                 </div>
-<div>
-                    <label class="block text-xs font-bold text-slate-400 uppercase mb-2 tracking-widest">Gemini Model</label>
-                    <input type="text" id="modelInput" value="gemini-3-flash-preview" class="w-full p-4 bg-slate-50 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 shadow-inner" placeholder="gemini-3-flash-preview">
+                <div>
+                    <label for="modelInput" class="block text-xs font-bold text-slate-400 uppercase mb-2 tracking-widest">Gemini Model</label>
+                    <input type="text" id="modelInput" class="w-full p-4 bg-slate-50 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 shadow-inner" placeholder="gemini-3-flash-preview" autocomplete="off" autocapitalize="off" spellcheck="false">
                 </div>
-                <button onclick="saveSettings()" class="w-full bg-slate-900 text-white font-bold py-4 rounded-xl mt-4">Save Configuration</button>
+                <button type="button" onclick="saveSettings()" class="w-full bg-slate-900 text-white font-bold py-4 rounded-xl mt-4">Save Configuration</button>
             </div>
         </div>
     </div>
 
-    <div id="toast" class="fixed bottom-10 left-1/2 -translate-x-1/2 px-8 py-4 rounded-2xl text-white font-bold text-sm shadow-2xl transition-all opacity-0 z-30 scale-90 text-center min-w-[200px] pointer-events-none"></div>
+    <div id="toast" role="status" aria-live="polite" class="fixed bottom-10 left-1/2 -translate-x-1/2 px-8 py-4 rounded-2xl text-white font-bold text-sm shadow-2xl transition-all opacity-0 z-[60] scale-90 text-center min-w-[200px] pointer-events-none"></div>
 
 <script>
+        const DEFAULT_MODEL = 'gemini-3-flash-preview';
         let currentAnalysis = null;
+        let toastTimer = null;
 
-function extractJsonFromText(text) {
-            try {
-                const match = text.match(/\{[\s\S]*\}/);
-                if (match) return JSON.parse(match[0]);
-            } catch (e) {}
-            return null;
-        }
-
-        function escapeHtml(str) {
-            if (!str) return '';
-            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-        }
-window.onload = () => {
-            document.getElementById('apiKeyInput').value = localStorage.getItem('gemini_api_key') || '';
-            document.getElementById('modelInput').value = localStorage.getItem('gemini_model') || 'gemini-3-flash-preview';
+        // Structured-output schema so Gemini returns plain JSON, not prose or fenced code.
+        const RESPONSE_SCHEMA = {
+            type: 'OBJECT',
+            properties: {
+                sentence: { type: 'STRING' },
+                translation: { type: 'STRING' },
+                breakdown: {
+                    type: 'ARRAY',
+                    items: {
+                        type: 'OBJECT',
+                        properties: {
+                            word: { type: 'STRING' },
+                            root: { type: 'STRING' },
+                            conjugation: { type: 'STRING' },
+                            meaning: { type: 'STRING' }
+                        },
+                        required: ['word', 'meaning']
+                    }
+                },
+                grammar: {
+                    type: 'ARRAY',
+                    items: {
+                        type: 'OBJECT',
+                        properties: { point: { type: 'STRING' }, explanation: { type: 'STRING' } },
+                        required: ['point', 'explanation']
+                    }
+                },
+                slang_or_culture: { type: 'STRING' }
+            },
+            required: ['sentence', 'translation', 'breakdown']
         };
 
-        function toggleSettings() { document.getElementById('settingsOverlay').classList.toggle('hidden'); }
+        function escapeHtml(str) {
+            if (str === undefined || str === null) return '';
+            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+
+        window.addEventListener('load', () => {
+            document.getElementById('apiKeyInput').value = localStorage.getItem('gemini_api_key') || '';
+            document.getElementById('modelInput').value = getModel();
+            if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.register('service-worker.js').catch(err => console.warn('Service worker registration failed:', err));
+            }
+        });
+
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') closeSettings();
+        });
+
+        function getModel() {
+            return (localStorage.getItem('gemini_model') || '').trim() || DEFAULT_MODEL;
+        }
+
+        function openSettings() { document.getElementById('settingsOverlay').classList.remove('hidden'); }
+        function closeSettings() { document.getElementById('settingsOverlay').classList.add('hidden'); }
+
         function saveSettings() {
-            localStorage.setItem('gemini_api_key', document.getElementById('apiKeyInput').value);
-            localStorage.setItem('gemini_model', document.getElementById('modelInput').value);
-            showToast('Settings Saved', 'bg-slate-900'); toggleSettings();
+            localStorage.setItem('gemini_api_key', document.getElementById('apiKeyInput').value.trim());
+            const model = document.getElementById('modelInput').value.trim() || DEFAULT_MODEL;
+            localStorage.setItem('gemini_model', model);
+            document.getElementById('modelInput').value = model;
+            showToast('Settings Saved', 'bg-slate-900');
+            closeSettings();
         }
 
-        function showToast(msg, color) {
-            const t = document.getElementById('toast'); t.innerText = msg;
-            t.className = `fixed bottom-10 left-1/2 -translate-x-1/2 px-8 py-4 rounded-2xl text-white font-bold text-sm shadow-2xl transition-all z-30 scale-100 pointer-events-none ${color}`;
-            t.style.opacity = '1'; 
-            t.classList.remove('pointer-events-none');
-            setTimeout(() => { 
-                t.style.opacity = '0'; 
-                t.classList.add('scale-90');
-            }, 1500);
-            setTimeout(() => t.classList.add('pointer-events-none'), 1800);
+        function showToast(msg, color, duration = 1800) {
+            const t = document.getElementById('toast');
+            clearTimeout(toastTimer);
+            t.innerText = msg;
+            t.className = `fixed bottom-10 left-1/2 -translate-x-1/2 px-8 py-4 rounded-2xl text-white font-bold text-sm shadow-2xl transition-all z-[60] text-center min-w-[200px] max-w-[90vw] pointer-events-none opacity-100 scale-100 ${color}`;
+            toastTimer = setTimeout(() => {
+                t.classList.remove('opacity-100', 'scale-100');
+                t.classList.add('opacity-0', 'scale-90');
+            }, duration);
         }
 
-function validateAnalysis(data) {
-            if (!data) return { valid: false, error: 'Empty response from API' };
+        function validateAnalysis(data) {
+            if (!data || typeof data !== 'object') return { valid: false, error: 'Empty response from API' };
             if (typeof data.sentence !== 'string') return { valid: false, error: 'Invalid response: missing sentence' };
             if (typeof data.translation !== 'string') return { valid: false, error: 'Invalid response: missing translation' };
             if (!Array.isArray(data.breakdown)) return { valid: false, error: 'Invalid response: breakdown must be an array' };
             for (const item of data.breakdown) {
-                if (typeof item.word !== 'string' || typeof item.meaning !== 'string') {
+                if (!item || typeof item.word !== 'string' || typeof item.meaning !== 'string') {
                     return { valid: false, error: 'Invalid response: breakdown items must have word and meaning' };
                 }
             }
@@ -118,123 +167,165 @@ function validateAnalysis(data) {
             return { valid: true };
         }
 
+        // Parse the model's text: first as-is (minus code fences), then by pulling out the outermost {...}.
+        function parseAnalysis(text) {
+            const candidates = [];
+            try { candidates.push(JSON.parse(text.replace(/```json|```/g, '').trim())); } catch (e) {}
+            const match = text.match(/\{[\s\S]*\}/);
+            if (match) { try { candidates.push(JSON.parse(match[0])); } catch (e) {} }
+
+            if (!candidates.length) throw new Error('Could not read Gemini\'s response as JSON. Please try again.');
+            let lastError;
+            for (const c of candidates) {
+                const v = validateAnalysis(c);
+                if (v.valid) return c;
+                lastError = v.error;
+            }
+            throw new Error(lastError);
+        }
+
+        function describeApiError(status, body) {
+            let detail = '';
+            try { detail = JSON.parse(body)?.error?.message || ''; } catch (e) {}
+            if (status === 400 && /API key/i.test(detail)) return 'Invalid API key. Check it in Settings.';
+            if (status === 403) return 'API key rejected (403). Check it in Settings.';
+            if (status === 404) return `Model "${getModel()}" not found. Check the model name in Settings.`;
+            if (status === 429) return 'Rate limit reached. Wait a moment and try again.';
+            return `Gemini API error ${status}${detail ? ': ' + detail : ''}`;
+        }
+
         async function mineSentence() {
             const sentence = document.getElementById('sentenceInput').value.trim();
             const apiKey = localStorage.getItem('gemini_api_key');
-            if (!sentence) return showToast('Error: Please enter a sentence', 'bg-rose-500');
-            if (!apiKey) { toggleSettings(); return showToast('Error: Missing API Key in Settings', 'bg-rose-500'); }
+            if (!sentence) return showToast('Please enter a sentence', 'bg-rose-500');
+            if (!apiKey) { openSettings(); return showToast('Missing API Key in Settings', 'bg-rose-500'); }
 
             const btn = document.getElementById('mineBtn'), spinner = document.getElementById('btnSpinner'), text = document.getElementById('btnText');
             btn.disabled = true; text.classList.add('hidden'); spinner.classList.remove('hidden');
 
-            const prompt = `Analyze Korean sentence ${JSON.stringify(sentence)} and return JSON with keys: sentence, translation, breakdown (array with word/root/conjugation/meaning), grammar (array with point/explanation), slang_or_culture. For each word in breakdown: word is the conjugated form as it appears in the sentence, root is the dictionary/lemma form, conjugation explains the verb/adjective conjugation ending and tense, meaning is the English definition. Example: {"sentence":"안녕","translation":"hello","breakdown":[{"word":"했어","root":"하다","conjugation":"past tense -았/했- ending","meaning":"to do"}],"grammar":[],"slang_or_culture":""}`;
+            const prompt = `Analyze the Korean sentence ${JSON.stringify(sentence)} for a language learner. Return JSON with: sentence (the original sentence), translation (natural English), breakdown (one entry per word or particle as it appears: word = the form in the sentence, root = dictionary/lemma form, conjugation = the conjugation ending and tense, or "" if none, meaning = English definition), grammar (key grammar points: point and explanation), slang_or_culture (slang or cultural notes, or "" if none).`;
 
-try {
-                let data;
-                const model = localStorage.getItem('gemini_model') || 'gemini-3-flash-preview';
+            try {
+                let res;
                 try {
-const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+                    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getModel())}:generateContent`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-                        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: prompt }] }],
+                            generationConfig: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA }
+                        })
                     });
-                    const responseText = await res.text();
-                    if (!res.ok) {
-                        console.error('API Error Response:', responseText);
-                        throw new Error(`Status ${res.status}: ${responseText}`);
-                    }
-                    data = JSON.parse(responseText);
-                } catch (apiErr) {
-                    throw new Error(`Gemini API Failed: ${apiErr.message}`);
+                } catch (netErr) {
+                    throw new Error('Network error: could not reach Gemini. Check your connection.');
                 }
 
-                console.log('API Response:', data);
-                const analysisText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-                if (!analysisText) throw new Error("Gemini returned an empty response");
-
-                try {
-                    const jsonStr = analysisText.replace(/```json|```/g, '').trim();
-                    currentAnalysis = JSON.parse(jsonStr);
-                } catch (parseErr) {
-                    throw new Error("Failed to parse Gemini response. Trying to extract JSON manually...");
+                const responseText = await res.text();
+                if (!res.ok) {
+                    console.error('Gemini API error', res.status, responseText);
+                    throw new Error(describeApiError(res.status, responseText));
                 }
 
-                const validation = validateAnalysis(currentAnalysis);
-                if (!validation.valid) {
-                    const fallback = extractJsonFromText(analysisText);
-                    if (fallback) {
-                        currentAnalysis = fallback;
-                        const revalidate = validateAnalysis(currentAnalysis);
-                        if (!revalidate.valid) throw new Error(revalidate.error);
-                    } else {
-                        throw new Error(validation.error);
-                    }
+                let data;
+                try { data = JSON.parse(responseText); } catch (e) { throw new Error('Gemini returned an unreadable response'); }
+                const analysisText = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('');
+                if (!analysisText) {
+                    const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason;
+                    throw new Error(reason ? `Gemini returned no answer (${reason})` : 'Gemini returned an empty response');
                 }
 
-// STEP 3: Show Result
+                currentAnalysis = parseAnalysis(analysisText);
+                if (!currentAnalysis.sentence.trim()) currentAnalysis.sentence = sentence;
+
                 renderResult(currentAnalysis);
                 showToast('Sentence Analyzed!', 'bg-blue-600');
-
             } catch (err) {
                 console.error(err);
-                showToast(err.message, 'bg-rose-500');
+                showToast(err.message, 'bg-rose-500', 4000);
             } finally {
                 btn.disabled = false; text.classList.remove('hidden'); spinner.classList.add('hidden');
             }
         }
 
-function renderResult(d) {
+        function wordDetails(i) {
+            const parts = [];
+            if (i.root && i.root !== i.word) parts.push(escapeHtml(i.root));
+            if (i.conjugation) parts.push(escapeHtml(i.conjugation));
+            return parts.join(' · ');
+        }
+
+        function renderResult(d) {
+            const vocab = d.breakdown.map(i => {
+                const details = wordDetails(i);
+                return `<li><span class="text-blue-600 font-bold">${escapeHtml(i.word)}</span> <span class="text-slate-300 mx-1">→</span> ${escapeHtml(i.meaning)}${details ? `<div class="text-xs text-slate-400 mt-0.5">${details}</div>` : ''}</li>`;
+            }).join('');
+            const grammar = (d.grammar || []).filter(g => g && g.point);
+
             document.getElementById('analysisContent').innerHTML = `
                 <div><div class="text-[10px] font-black text-blue-500 uppercase tracking-widest mb-1 text-center">Translation</div><div class="text-base font-bold text-center italic">"${escapeHtml(d.translation)}"</div></div>
-                <div><div class="text-[10px] font-black text-slate-300 uppercase tracking-widest mb-2 border-b pb-1">Vocabulary</div><ul class="space-y-2">${d.breakdown.map(i => `<li><span class="text-blue-600 font-bold">${escapeHtml(i.word)}</span> <span class="text-slate-300 mx-1">→</span> ${escapeHtml(i.meaning)}</li>`).join('')}</ul></div>
-                ${d.grammar?.length ? `<div><div class="text-[10px] font-black text-slate-300 uppercase tracking-widest mb-2 border-b pb-1">Grammar</div><ul class="space-y-2">${d.grammar.map(g => `<li><span class="font-bold text-slate-700">${escapeHtml(g.point)}</span>: ${escapeHtml(g.explanation)}</li>`).join('')}</ul></div>` : ''}
+                <div><div class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 border-b pb-1">Vocabulary</div><ul class="space-y-2">${vocab}</ul></div>
+                ${grammar.length ? `<div><div class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 border-b pb-1">Grammar</div><ul class="space-y-2">${grammar.map(g => `<li><span class="font-bold text-slate-700">${escapeHtml(g.point)}</span>: ${escapeHtml(g.explanation)}</li>`).join('')}</ul></div>` : ''}
+                ${d.slang_or_culture ? `<div><div class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 border-b pb-1">Notes</div><p>${escapeHtml(d.slang_or_culture)}</p></div>` : ''}
             `;
+            setAnkiButton('Add to Anki', false);
             document.getElementById('resultCard').classList.remove('hidden');
             document.getElementById('resultCard').scrollIntoView({ behavior: 'smooth' });
         }
 
-async function addToAnki() {
+        function setAnkiButton(label, shared) {
+            const b = document.getElementById('ankiBtn');
+            b.textContent = label;
+            b.classList.toggle('bg-emerald-500', !shared);
+            b.classList.toggle('bg-emerald-700', shared);
+        }
+
+        // Card back as HTML (Anki fields are HTML, so line breaks must be <br>).
+        function buildCardBack(a) {
+            const lines = [`<b>${escapeHtml(a.translation)}</b>`, '', '<b>Vocabulary</b>'];
+            a.breakdown.forEach(i => {
+                const details = wordDetails(i);
+                lines.push(`• ${escapeHtml(i.word)} — ${escapeHtml(i.meaning)}${details ? ` <i>(${details})</i>` : ''}`);
+            });
+            const grammar = (a.grammar || []).filter(g => g && g.point);
+            if (grammar.length) {
+                lines.push('', '<b>Grammar</b>');
+                grammar.forEach(g => lines.push(`• ${escapeHtml(g.point)}: ${escapeHtml(g.explanation)}`));
+            }
+            if (a.slang_or_culture) lines.push('', '<b>Notes</b>', escapeHtml(a.slang_or_culture));
+            return lines.join('<br>');
+        }
+
+        async function addToAnki() {
             if (!currentAnalysis) return;
-            
             const front = currentAnalysis.sentence;
-            let back = `<b>${currentAnalysis.translation}</b>\n\n`;
-            back += `<b>Vocabulary</b>\n`;
-            currentAnalysis.breakdown.forEach(i => back += `• ${i.word} — ${i.meaning}\n`);
-            if (currentAnalysis.grammar?.length) {
-                back += `\n<b>Grammar</b>\n`;
-                currentAnalysis.grammar.forEach(g => back += `• ${g.point}: ${g.explanation}\n`);
-            }
-            if (currentAnalysis.slang_or_culture) {
-                back += `\n<b>Notes</b>\n${currentAnalysis.slang_or_culture}`;
-            }
+            const back = buildCardBack(currentAnalysis);
 
             if (!navigator.share) {
-                showToast('Web Share not supported. Use AnkiDroid share feature.', 'bg-rose-500');
-                return;
-            }
-
-            try {
-                await navigator.share({
-                    title: front,
-                    text: `${back}`
-                });
-                showToast('Opening AnkiDroid...', 'bg-blue-600');
-            } catch (e) {
-                if (e.name !== 'AbortError') {
-                    showToast('Share cancelled', 'bg-rose-500');
+                try {
+                    await navigator.clipboard.writeText(`${front}\n\n${back}`);
+                    showToast('Sharing not supported here. Card copied to clipboard.', 'bg-slate-900', 3000);
+                } catch (e) {
+                    showToast('Sharing not supported in this browser. Use Chrome on Android.', 'bg-rose-500', 3000);
                 }
                 return;
             }
 
-            setTimeout(() => {
-                clearResult();
-                showToast('Card added!', 'bg-green-600');
-            }, 1500);
+            try {
+                await navigator.share({ title: front, text: back });
+            } catch (e) {
+                if (e.name === 'AbortError') showToast('Share cancelled', 'bg-slate-900');
+                else showToast(`Share failed: ${e.message}`, 'bg-rose-500', 3000);
+                return;
+            }
+
+            // The share sheet can't tell us whether AnkiDroid saved the card, so keep the result on screen.
+            setAnkiButton('Shared ✓ · Share again', true);
+            showToast('Sent. Save the card in AnkiDroid.', 'bg-green-600', 2500);
         }
 
         function clearResult() {
-            document.getElementById('resultCard').classList.add('hidden'); 
-            document.getElementById('sentenceInput').value = ''; 
+            document.getElementById('resultCard').classList.add('hidden');
+            document.getElementById('sentenceInput').value = '';
             currentAnalysis = null;
         }
     </script>
