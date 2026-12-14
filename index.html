@@ -108,6 +108,16 @@
             required: ['sentence', 'translation', 'breakdown']
         };
 
+        // Gemini writes JSON fields in alphabetical order unless told otherwise, which would make it write a
+        // word's details before the word itself ("conjugation" ... "word"). Ask for the order listed above.
+        (function addPropertyOrdering(schema) {
+            if (schema.type === 'OBJECT' && schema.properties) {
+                schema.propertyOrdering = Object.keys(schema.properties);
+                Object.values(schema.properties).forEach(addPropertyOrdering);
+            }
+            if (schema.items) addPropertyOrdering(schema.items);
+        })(RESPONSE_SCHEMA);
+
         function escapeHtml(str) {
             if (str === undefined || str === null) return '';
             return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
