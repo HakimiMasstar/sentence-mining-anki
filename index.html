@@ -31,6 +31,7 @@
                 <span id="btnText">Analyze</span>
                 <div id="btnSpinner" class="loading-spinner ml-3 hidden"></div>
             </button>
+            <div id="errorBox" role="alert" class="hidden mt-3 rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-700 whitespace-pre-line break-words select-text"></div>
         </div>
 
         <div id="resultCard" class="bg-white p-4 rounded-3xl shadow-sm border border-slate-100 hidden">
@@ -184,43 +185,91 @@
             throw new Error(lastError);
         }
 
+        // A short plain-language hint, then Gemini's own error message word for word.
         function describeApiError(status, body) {
-            let detail = '';
-            try { detail = JSON.parse(body)?.error?.message || ''; } catch (e) {}
-            if (status === 400 && /API key/i.test(detail)) return 'Invalid API key. Check it in Settings.';
-            if (status === 403) return 'API key rejected (403). Check it in Settings.';
-            if (status === 404) return `Model "${getModel()}" not found. Check the model name in Settings.`;
-            if (status === 429) return 'Rate limit reached. Wait a moment and try again.';
-            return `Gemini API error ${status}${detail ? ': ' + detail : ''}`;
+            let err = {};
+            try { err = JSON.parse(body)?.error || {}; } catch (e) {}
+            const message = (err.message || String(body || '').slice(0, 500) || '(no message)').trim();
+            const details = Array.isArray(err.details) ? err.details : [];
+            const retry = details.find(d => String(d['@type'] || '').endsWith('RetryInfo'))?.retryDelay;
+            const model = getModel();
+
+            let hint;
+            if (/deprecat|no longer (available|supported)|retired|discontinued|shut ?down/i.test(message)) {
+                hint = `The model "${model}" is deprecated or retired. Change the model name in Settings.`;
+            } else if (status === 429) {
+                hint = 'Gemini usage limit reached (rate limit or quota).' + (retry ? ` Try again in ${retry}.` : ' Wait a bit and try again, or check your quota in Google AI Studio.');
+            } else if (status === 404) {
+                hint = `The model "${model}" was not found. It may have been renamed or retired: change the model name in Settings.`;
+            } else if (status === 400 && /api key/i.test(message)) {
+                hint = 'Your Gemini API key is not valid. Check it in Settings.';
+            } else if (status === 401 || status === 403) {
+                hint = 'Your Gemini API key is not allowed to do this. Check it in Settings.';
+            } else if (status >= 500) {
+                hint = 'Gemini is having problems right now. Try again shortly.';
+            } else {
+                hint = 'Gemini returned an error.';
+            }
+            const code = [status, err.status].filter(Boolean).join(' ');
+            return `${hint}\n\nGemini said (${code}):\n${message}`;
+        }
+
+        // Errors stay on screen under the button until the next attempt (a toast is easy to miss).
+        function showError(msg) {
+            const box = document.getElementById('errorBox');
+            box.textContent = msg;
+            box.classList.toggle('hidden', !msg);
+        }
+
+        const REQUEST_TIMEOUT_MS = 60000;    // give up on Gemini after 60 s
+        const MAX_OUTPUT_TOKENS = 8192;      // stops a runaway reply from generating for minutes
+        let activeRequest = null;            // { controller, timedOut } while waiting for Gemini
+
+        function setLoading(loading) {
+            document.getElementById('btnText').textContent = loading ? 'Tap to cancel' : 'Analyze';
+            document.getElementById('btnSpinner').classList.toggle('hidden', !loading);
+            document.getElementById('mineBtn').classList.toggle('opacity-80', loading);
         }
 
         async function mineSentence() {
+            // Tapping the button while a request is running cancels it.
+            if (activeRequest) { activeRequest.controller.abort(); return; }
+
+            showError('');
             const sentence = document.getElementById('sentenceInput').value.trim();
             const apiKey = localStorage.getItem('gemini_api_key');
             if (!sentence) return showToast('Please enter a sentence', 'bg-rose-500');
             if (!apiKey) { openSettings(); return showToast('Missing API Key in Settings', 'bg-rose-500'); }
 
-            const btn = document.getElementById('mineBtn'), spinner = document.getElementById('btnSpinner'), text = document.getElementById('btnText');
-            btn.disabled = true; text.classList.add('hidden'); spinner.classList.remove('hidden');
+            const request = { controller: new AbortController(), timedOut: false };
+            activeRequest = request;
+            const timer = setTimeout(() => { request.timedOut = true; request.controller.abort(); }, REQUEST_TIMEOUT_MS);
+            setLoading(true);
 
             const prompt = `Analyze the Korean sentence ${JSON.stringify(sentence)} for a language learner. Return JSON with: sentence (the original sentence), translation (natural English), breakdown (one entry per word or particle as it appears: word = the form in the sentence, root = dictionary/lemma form, conjugation = the conjugation ending and tense, or "" if none, meaning = English definition), grammar (key grammar points: point and explanation), slang_or_culture (slang or cultural notes, or "" if none).`;
 
             try {
-                let res;
+                let res, responseText;
                 try {
                     res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getModel())}:generateContent`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
                         body: JSON.stringify({
                             contents: [{ parts: [{ text: prompt }] }],
-                            generationConfig: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA }
-                        })
+                            generationConfig: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA, maxOutputTokens: MAX_OUTPUT_TOKENS }
+                        }),
+                        signal: request.controller.signal
                     });
+                    responseText = await res.text();
                 } catch (netErr) {
+                    if (netErr.name === 'AbortError') {
+                        throw new Error(request.timedOut
+                            ? `Gemini took longer than ${REQUEST_TIMEOUT_MS / 1000} s. Try again, or try a shorter sentence.`
+                            : 'Cancelled');
+                    }
                     throw new Error('Network error: could not reach Gemini. Check your connection.');
                 }
 
-                const responseText = await res.text();
                 if (!res.ok) {
                     console.error('Gemini API error', res.status, responseText);
                     throw new Error(describeApiError(res.status, responseText));
@@ -228,9 +277,13 @@
 
                 let data;
                 try { data = JSON.parse(responseText); } catch (e) { throw new Error('Gemini returned an unreadable response'); }
+                const finishReason = data.candidates?.[0]?.finishReason;
                 const analysisText = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('');
+                if (finishReason === 'MAX_TOKENS') {
+                    throw new Error('Gemini\'s answer was too long and got cut off. Try again, or try a shorter sentence.');
+                }
                 if (!analysisText) {
-                    const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason;
+                    const reason = data.promptFeedback?.blockReason || finishReason;
                     throw new Error(reason ? `Gemini returned no answer (${reason})` : 'Gemini returned an empty response');
                 }
 
@@ -241,9 +294,12 @@
                 showToast('Sentence Analyzed!', 'bg-blue-600');
             } catch (err) {
                 console.error(err);
-                showToast(err.message, 'bg-rose-500', 4000);
+                if (err.message === 'Cancelled') showToast('Cancelled', 'bg-slate-900');
+                else { showError(err.message); if (navigator.vibrate) navigator.vibrate([30, 60, 30]); }
             } finally {
-                btn.disabled = false; text.classList.remove('hidden'); spinner.classList.add('hidden');
+                clearTimeout(timer);
+                activeRequest = null;
+                setLoading(false);
             }
         }
 
@@ -327,6 +383,7 @@
             document.getElementById('resultCard').classList.add('hidden');
             document.getElementById('sentenceInput').value = '';
             currentAnalysis = null;
+            showError('');
         }
     </script>
 </body>

@@ -1,5 +1,5 @@
 // Bump the version when the app-shell file list changes.
-const CACHE_NAME = 'kminer-v1';
+const CACHE_NAME = 'kminer-v2';
 const APP_SHELL = [
     './',
     './index.html',
@@ -31,8 +31,15 @@ self.addEventListener('fetch', event => {
     const req = event.request;
     if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
 
+    // cache: 'no-cache' makes the browser check with the server every time, so a new index.html never
+    // gets paired with an old styles.css from the browser's HTTP cache. (A navigation Request can't be
+    // re-initialised, so fetch it by URL.)
+    const fresh = req.mode === 'navigate'
+        ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
+        : fetch(req, { cache: 'no-cache' });
+
     event.respondWith(
-        fetch(req)
+        fresh
             .then(res => {
                 if (res.ok) {
                     const copy = res.clone();
